@@ -919,7 +919,12 @@ function query_routes_from_service() {
   if is_running_on_openshift; then
     local namespace=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)
     local token=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
-    local response=$(curl -s -w "%{http_code}" --cacert /var/run/secrets/kubernetes.io/serviceaccount/ca.crt \
+    # Recent curl versions reject --cacert when the file doesn't exist (e.g. in tests).
+    local ca_cert_opt=""
+    if [ -f /var/run/secrets/kubernetes.io/serviceaccount/ca.crt ]; then
+      ca_cert_opt="--cacert /var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+    fi
+    local response=$(curl -s -w "%{http_code}" ${ca_cert_opt} \
         -H "Authorization: Bearer $token" \
         -H 'Accept: application/json' \
         ${KUBERNETES_SERVICE_PROTOCOL:-https}://${KUBERNETES_SERVICE_HOST:-kubernetes.default.svc}:${KUBERNETES_SERVICE_PORT:-443}/apis/route.openshift.io/v1/namespaces/${namespace}/routes?fieldSelector=spec.to.name=${serviceName})

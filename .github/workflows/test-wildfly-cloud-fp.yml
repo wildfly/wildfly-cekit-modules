@@ -91,20 +91,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install krb5-multidev libkrb5-dev
-      - name: Setup Python 3.x
-        if: env.IMPACT_CLOUD_FP == 'true'
-        uses: actions/setup-python@v2
-        with:
-          python-version: '3.11.5'
       - name: Setup virtualenv and install cekit and required packages
         if: env.IMPACT_CLOUD_FP == 'true'
         run: |
           python --version
-          sudo pip install virtualenv
-          mkdir ~/cekit
           python3 -m venv ~/cekit
-          . ~/cekit/bin/activate
-          pip install cekit docker docker-squash odcs behave lxml packaging
+          ~/cekit/bin/pip install cekit docker docker-squash odcs behave lxml
       - name: install s2i binary
         if: env.IMPACT_CLOUD_FP == 'true'
         run: |

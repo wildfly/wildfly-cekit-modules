@@ -22,6 +22,8 @@ envs:
   - name: "SSO_SAML_CERTIFICATE_NAME"
     description: "Alias of the private key and certificate located in the SAML client keystore."
     required: true
+  - name: "SSO_SAML_IDP_ENTITY_ID"
+    description: "Optional. The IdP entity ID, it must match the issuer of the SAML responses. Defaults to '<SSO_URL>/realms/<SSO_REALM>'."
   - name: "SSO_SAML_KEYSTORE"
     description: "The name of the keystore file."
     required: true

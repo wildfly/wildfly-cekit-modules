@@ -12,6 +12,7 @@ function prepareEnv() {
   unset SSO_PASSWORD
   unset SSO_REALM
   unset SSO_SAML_CERTIFICATE_NAME
+  unset SSO_SAML_IDP_ENTITY_ID
   unset SSO_SAML_KEYSTORE
   unset SSO_SAML_KEYSTORE_DIR
   unset SSO_SAML_KEYSTORE_PASSWORD
@@ -551,10 +552,20 @@ function keycloak_configure_SAML_secure_deployment() {
       else
         validate_signature=true
       fi
+      # The IdP entity ID must match the issuer of the SAML responses sent by Keycloak.
+      # Keycloak SAML adapter 26.8.x rejects a mismatch (26.4.5 did not have this check):
+      # "Response issuer '<sso-url>/realms/<realm>' does not match configured IdP entity ID 'idp'".
+      # SSO_SAML_IDP_ENTITY_ID can override it for setups with a different issuer.
+      # The name contains '/' and ':' so it is quoted in the CLI address.
+      if [ -n "$SSO_SAML_IDP_ENTITY_ID" ]; then
+        idp="$SSO_SAML_IDP_ENTITY_ID"
+      else
+        idp="${SSO_URL%/}/realms/${SSO_REALM}"
+      fi
       cli="$cli
               /subsystem=keycloak-saml/secure-deployment=${f}/SP=${entity_id}:add(sslPolicy=EXTERNAL)
               /subsystem=keycloak-saml/secure-deployment=${f}/SP=${entity_id}/Key=Key:add(signing=true,encryption=true)
-              /subsystem=keycloak-saml/secure-deployment=${f}/SP=${entity_id}/IDP=idp:add(signatureAlgorithm=RSA_SHA256, \
+              /subsystem=keycloak-saml/secure-deployment=${f}/SP=${entity_id}/IDP=\"${idp}\":add(signatureAlgorithm=RSA_SHA256, \
               signatureCanonicalizationMethod=\"http://www.w3.org/2001/10/xml-exc-c14n#\", SingleSignOnService={signRequest=true,requestBinding=POST,\
               bindingUrl=${SSO_URL}/realms/${SSO_REALM}/protocol/saml,validateSignature=${validate_signature}},\
               SingleLogoutService={validateRequestSignature=${validate_signature},validateResponseSignature=${validate_signature},signRequest=true,\
@@ -562,7 +573,7 @@ function keycloak_configure_SAML_secure_deployment() {
               redirectBindingUrl=${SSO_URL}/realms/${SSO_REALM}/protocol/saml})"
       if [ -n "$realm_certificate" ]; then
         cli="$cli
-                  /subsystem=keycloak-saml/secure-deployment=${f}/SP=${entity_id}/IDP=idp/Key=Key:add(signing=true,CertificatePem=\"${realm_certificate}\")"
+                  /subsystem=keycloak-saml/secure-deployment=${f}/SP=${entity_id}/IDP=\"${idp}\"/Key=Key:add(signing=true,CertificatePem=\"${realm_certificate}\")"
       fi
       if [ -n "$SSO_SAML_KEYSTORE" ] && [ -n "$SSO_SAML_KEYSTORE_DIR" ]; then
         cli="$cli
@@ -734,7 +745,12 @@ function query_routes_from_service() {
   if is_running_on_openshift; then
     local namespace=$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)
     local token=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
-    local response=$(curl -s -w "%{http_code}" --cacert /var/run/secrets/kubernetes.io/serviceaccount/ca.crt \
+    # Recent curl versions reject --cacert when the file doesn't exist (e.g. in tests).
+    local ca_cert_opt=""
+    if [ -f /var/run/secrets/kubernetes.io/serviceaccount/ca.crt ]; then
+      ca_cert_opt="--cacert /var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+    fi
+    local response=$(curl -s -w "%{http_code}" ${ca_cert_opt} \
         -H "Authorization: Bearer $token" \
         -H 'Accept: application/json' \
         ${KUBERNETES_SERVICE_PROTOCOL:-https}://${KUBERNETES_SERVICE_HOST:-kubernetes.default.svc}:${KUBERNETES_SERVICE_PORT:-443}/apis/route.openshift.io/v1/namespaces/${namespace}/routes?fieldSelector=spec.to.name=${serviceName})
